@@ -333,7 +333,7 @@ p {
 
 .app-main:has(.lumora-dashboard) {
   background-color: #020208;
-  background-image: url("https://cdn.21st.dev/assets/mirror/c3/c333918af688a4a8a3d004652e6c0ee219457a9d84d380eeb31f513d4b59a09f.png");
+  background-image: url("./earth-lumora.webp");
   background-position: center bottom;
   background-size: cover;
   background-repeat: no-repeat;

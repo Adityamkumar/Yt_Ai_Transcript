@@ -21,7 +21,20 @@ export const createMessage = asyncHandler(async (req, res) => {
   });
 
   // Touch parent conversation to update its updatedAt timestamp
-  await Conversation.findByIdAndUpdate(conversationId, { updatedAt: new Date() });
+
+const ownedConversation =  await Conversation.findOneAndUpdate(
+    {
+      _id: conversationId,
+      userId: req.authUserId,
+    },
+    {
+      updatedAt: new Date(),
+    },
+  );
+
+  if(!ownedConversation){
+     throw new ApiError(400, "Message not found")
+  }
 
   return res
     .status(201)
@@ -31,10 +44,26 @@ export const createMessage = asyncHandler(async (req, res) => {
 export const getMessages = asyncHandler(async (req, res) => {
   const { conversationId } = req.params;
 
+  if (
+    typeof conversationId !== "string" ||
+    !mongoose.isValidObjectId(conversationId)
+  ) {
+    throw new ApiError(400, "Invalid conversation ID");
+  }
+
+  const conversationExists = await Conversation.exists({
+    _id: conversationId,
+    userId: req.authUserId,
+  });
+
+  if (!conversationExists) {
+    throw new ApiError(404, "Conversation not found");
+  }
+
   const messages = await Message.find({
-    conversationId: new mongoose.Types.ObjectId(conversationId as string)
+    conversationId: conversationId,
   }).sort({
-    createdAt: 1
+    createdAt: 1,
   });
 
   return res
@@ -46,8 +75,12 @@ export const updateMessage = asyncHandler(async (req, res) => {
   const { messageId } = req.params;
   const { content } = req.body;
 
-  if (!content) {
-    throw new ApiError(400, "Content is required");
+  if (!messageId || !content) {
+    throw new ApiError(400, "Content and messageId is required");
+  }
+
+  if (!mongoose.isValidObjectId(messageId)) {
+    throw new ApiError(400, "Invalid messageId");
   }
 
   const existingMessage = await Message.findById(messageId);
@@ -56,32 +89,37 @@ export const updateMessage = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Message not found");
   }
 
+  const ownsConversations = await Conversation.exists({
+     _id: existingMessage.conversationId,
+     userId: req.authUserId
+  })
+
+  if(!ownsConversations){
+    throw new ApiError(404, "Message not found");
+  }
+
   await Message.deleteMany({
     conversationId: existingMessage.conversationId,
-    createdAt: { $gt: existingMessage.createdAt }
+    createdAt: { $gt: existingMessage.createdAt },
   });
 
   existingMessage.content = content;
   const updatedMessage = await existingMessage.save();
 
   // Touch parent conversation to update its updatedAt timestamp
-  await Conversation.findByIdAndUpdate(existingMessage.conversationId, { updatedAt: new Date() });
-
-  return res
-    .status(200)
-    .json(new ApiResponse(200, updatedMessage, "Message updated and subsequent messages removed"));
-});
-
-export const deleteConversationMessages = asyncHandler(async (req, res) => {
-  const { conversationId } = req.params;
-
-  await Message.deleteMany({
-    conversationId: new mongoose.Types.ObjectId(conversationId as string)
+  await Conversation.findByIdAndUpdate(existingMessage.conversationId, {
+    updatedAt: new Date(),
   });
 
   return res
     .status(200)
-    .json(new ApiResponse(200, {}, "All messages in conversation deleted"));
+    .json(
+      new ApiResponse(
+        200,
+        updatedMessage,
+        "Message updated and subsequent messages removed",
+      ),
+    );
 });
 
 export const patchSuggestedQuestions = asyncHandler(async (req, res) => {
@@ -92,6 +130,10 @@ export const patchSuggestedQuestions = asyncHandler(async (req, res) => {
     throw new ApiError(400, "suggestedQuestions must be an array of strings");
   }
 
+  if(!messageId || mongoose.isValidObjectId(messageId)){
+      throw new ApiError(400, "Invalid messageID")
+  }
+  
   const message = await Message.findByIdAndUpdate(
     messageId,
     { suggestedQuestions: suggestedQuestions.slice(0, 3) },
@@ -106,4 +148,3 @@ export const patchSuggestedQuestions = asyncHandler(async (req, res) => {
     .status(200)
     .json(new ApiResponse(200, message, "Suggested questions updated"));
 });
-
