@@ -1,33 +1,70 @@
 import React, { useState, useEffect } from "react";
 import { Copy, Check } from "lucide-react";
 import toast from "react-hot-toast";
-import { createHighlighter, type Highlighter } from "shiki";
+import { createHighlighterCore, type HighlighterCore, type LanguageRegistration } from "shiki/core";
+import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import oneDarkPro from "shiki/themes/one-dark-pro.mjs";
 import { getLanguageConfig } from "./languageBadge.config";
 
-let highlighterPromise: Promise<Highlighter> | null = null;
+const languageLoaders: Record<string, () => Promise<LanguageRegistration[]>> = {
+  c: () => import("shiki/langs/c.mjs").then((module) => module.default),
+  csharp: () => import("shiki/langs/csharp.mjs").then((module) => module.default),
+  java: () => import("shiki/langs/java.mjs").then((module) => module.default),
+  javascript: () => import("shiki/langs/javascript.mjs").then((module) => module.default),
+  typescript: () => import("shiki/langs/typescript.mjs").then((module) => module.default),
+  python: () => import("shiki/langs/python.mjs").then((module) => module.default),
+  php: () => import("shiki/langs/php.mjs").then((module) => module.default),
+  swift: () => import("shiki/langs/swift.mjs").then((module) => module.default),
+  kotlin: () => import("shiki/langs/kotlin.mjs").then((module) => module.default),
+  go: () => import("shiki/langs/go.mjs").then((module) => module.default),
+  rust: () => import("shiki/langs/rust.mjs").then((module) => module.default),
+  sql: () => import("shiki/langs/sql.mjs").then((module) => module.default),
+  bash: () => import("shiki/langs/bash.mjs").then((module) => module.default),
+  json: () => import("shiki/langs/json.mjs").then((module) => module.default),
+  yaml: () => import("shiki/langs/yaml.mjs").then((module) => module.default),
+  dockerfile: () => import("shiki/langs/dockerfile.mjs").then((module) => module.default),
+  markdown: () => import("shiki/langs/markdown.mjs").then((module) => module.default),
+  html: () => import("shiki/langs/html.mjs").then((module) => module.default),
+  css: () => import("shiki/langs/css.mjs").then((module) => module.default),
+  scss: () => import("shiki/langs/scss.mjs").then((module) => module.default),
+};
 
-function getHighlighterInstance(): Promise<Highlighter> {
+const languageAliases: Record<string, string> = {
+  cpp: "c",
+  "c++": "c",
+  "c#": "csharp",
+  golang: "go",
+  py: "python",
+  js: "javascript",
+  jsx: "javascript",
+  javascriptreact: "javascript",
+  react: "javascript",
+  ts: "typescript",
+  tsx: "typescript",
+  typescriptreact: "typescript",
+  node: "javascript",
+  nodejs: "javascript",
+  sh: "bash",
+  shell: "bash",
+  zsh: "bash",
+  yml: "yaml",
+  md: "markdown",
+  docker: "dockerfile",
+  sass: "scss",
+  kubernetes: "yaml",
+  k8s: "yaml",
+  mongodb: "json",
+  mongo: "json",
+};
+
+let highlighterPromise: Promise<HighlighterCore> | null = null;
+
+function getHighlighterInstance(): Promise<HighlighterCore> {
   if (!highlighterPromise) {
-    highlighterPromise = createHighlighter({
-      themes: ["one-dark-pro"],
-      langs: [
-        "c",
-        "cpp",
-        "java",
-        "javascript",
-        "typescript",
-        "python",
-        "go",
-        "rust",
-        "sql",
-        "bash",
-        "json",
-        "yaml",
-        "dockerfile",
-        "markdown",
-        "html",
-        "css",
-      ],
+    highlighterPromise = createHighlighterCore({
+      engine: createJavaScriptRegexEngine(),
+      themes: [oneDarkPro],
+      langs: [],
     });
   }
   return highlighterPromise;
@@ -92,7 +129,8 @@ export function CodeBlock({ code, language = "" }: CodeBlockProps) {
         const highlighter = await getHighlighterInstance();
         if (!active) return;
 
-        const lang = language ? language.toLowerCase() : "text";
+        const requestedLang = language ? language.toLowerCase() : "text";
+        const lang = languageAliases[requestedLang] || requestedLang;
         const loadedLangs = highlighter.getLoadedLanguages();
 
         let targetLang = "text";
@@ -100,10 +138,15 @@ export function CodeBlock({ code, language = "" }: CodeBlockProps) {
           if (loadedLangs.includes(lang)) {
             targetLang = lang;
           } else {
-            try {
-              await highlighter.loadLanguage(lang as any);
-              targetLang = lang;
-            } catch {
+            const loadLanguage = languageLoaders[lang];
+            if (loadLanguage) {
+              try {
+                await highlighter.loadLanguage(loadLanguage);
+                targetLang = lang;
+              } catch {
+                targetLang = "text";
+              }
+            } else {
               targetLang = "text";
             }
           }
